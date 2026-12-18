@@ -1,11 +1,11 @@
-<div align="center">
+# Lía — Android (Kotlin + Compose)
+Camina con Lía. Prototipo en desarrollo. Complementa tu bastón, no lo sustituye.
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+## Configuración
+1. Configura `MAPS_API_KEY` en el panel de **Secrets** de AI Studio (o en `.env` tomando como base `.env.example`, con Maps SDK y Directions API habilitadas) para habilitar el mapa interactivo y el cálculo de rutas a pie.
+2. Descarga el modelo de detección (ver `app/src/main/assets/LEEME_MODELOS.md`) y colócalo en `app/src/main/assets/` para activar la detección de obstáculos con MediaPipe.
+3. Base de datos en la nube (opcional): `backend/001_esquema_y_semilla.sql`.
 
-  <h1>Built with AI Studio</h2>
-
-  <p>The fastest path from prompt to production with Gemini.</p>
-
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+## Arquitectura y pruebas
+Ver `docs/ARQUITECTURA.md`.
+Pruebas unitarias: `./gradlew testDebugUnitTest`.

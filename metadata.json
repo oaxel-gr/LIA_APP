@@ -1,0 +1,6 @@
+{
+  "name": "Lía",
+  "description": "Asistente accesible de navegación peatonal con detección de obstáculos por cámara, guía por voz y monitoreo para familia.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
