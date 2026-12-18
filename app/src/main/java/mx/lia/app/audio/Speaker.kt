@@ -21,6 +21,7 @@ class Speaker @Inject constructor(@ApplicationContext private val ctx: Context) 
     private val _last = MutableStateFlow("")
     val lastSpoken: StateFlow<String> = _last
     @Volatile var muted = false
+    @Volatile private var mutedUntilMs = 0L
     @Volatile var vibrationEnabled = true
     @Volatile var rate = 1.05f
         set(v) { field = v; tts?.setSpeechRate(v) }
@@ -43,11 +44,19 @@ class Speaker @Inject constructor(@ApplicationContext private val ctx: Context) 
         }
     }
 
+    fun muteFor(durationMs: Long) {
+        mutedUntilMs = System.currentTimeMillis() + durationMs
+        stop()
+    }
+
+    fun clearTimedMute() { mutedUntilMs = 0L }
+
     /** [urgent] corta lo que se esté diciendo; si no, se encola. */
     fun say(text: String, urgent: Boolean = false) {
         _last.value = text
-        if (urgent) buzz(urgent = true)
-        if (muted || !ready) return
+        val tempMuted = System.currentTimeMillis() < mutedUntilMs
+        if (urgent && !tempMuted) buzz(urgent = true)
+        if (muted || tempMuted || !ready) return
         tts?.speak(text, if (urgent) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "lia-${System.nanoTime()}")
     }
 

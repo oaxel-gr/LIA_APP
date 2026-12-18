@@ -9,11 +9,11 @@ package mx.lia.app.domain
  */
 class AlertEngine(
     private val minFrames: Int = 2,
-    private val minScore: Float = 0.5f,
+    private var minScore: Float = 0.5f,
     private val cooldownMs: Long = 4_000,
     private val urgentCooldownMs: Long = 2_000,
     private val minGapMs: Long = 1_200,
-    private val urgentDistanceM: Float = 1.5f,
+    private var urgentDistanceM: Float = 1.5f,
     private val hazardRangeM: Float = 4f,
     private val sideRangeM: Float = 3f,
     private val referenceRangeM: Float = 5f,
@@ -23,6 +23,11 @@ class AlertEngine(
     private val tracks = HashMap<String, Track>()
     private var frameNo = 0L
     private var lastAnnouncementAt = -1_000_000L
+
+    fun configure(minScore: Float, urgentDistanceM: Float) {
+        this.minScore = minScore.coerceIn(0.25f, 0.9f)
+        this.urgentDistanceM = urgentDistanceM.coerceIn(0.8f, 3.5f)
+    }
 
     fun reset() { tracks.clear(); frameNo = 0; lastAnnouncementAt = -1_000_000L }
 

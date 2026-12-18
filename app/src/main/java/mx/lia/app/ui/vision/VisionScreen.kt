@@ -13,24 +13,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.ReportProblem
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,8 +58,7 @@ import mx.lia.app.domain.Direction
 import mx.lia.app.domain.Kind
 import mx.lia.app.ui.VisionViewModel
 import mx.lia.app.ui.components.Badge
-import mx.lia.app.ui.components.Chip
-import mx.lia.app.ui.components.Gap
+import mx.lia.app.ui.components.CircleGlass
 import mx.lia.app.ui.components.GlassButton
 import mx.lia.app.ui.components.GlassCard
 import mx.lia.app.ui.components.InfoBanner
@@ -84,7 +81,12 @@ private fun Kind.color(c: mx.lia.app.ui.theme.LiaColors): Color = when {
 }
 
 @Composable
-fun VisionScreen(onSimulateAlert: () -> Unit, onProfile: () -> Unit, vm: VisionViewModel = hiltViewModel()) {
+fun VisionScreen(
+    onSimulateAlert: () -> Unit,
+    onProfile: () -> Unit,
+    onOpenCalibration: () -> Unit = {},
+    vm: VisionViewModel = hiltViewModel(),
+) {
     val c = Lia.colors
     val s by vm.state.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -102,19 +104,20 @@ fun VisionScreen(onSimulateAlert: () -> Unit, onProfile: () -> Unit, vm: VisionV
         }
         when (tab) {
             0 -> LiveTab(vm, camGranted)
-            1 -> CameraTab(vm)
+            1 -> CameraTab(vm, onOpenCalibration)
             2 -> ObjectsTab(vm)
-            else -> TestsTab(vm, onSimulateAlert)
+            else -> TestsTab(vm, onSimulateAlert, onOpenCalibration)
         }
         if (s.error != null) InfoBanner(s.error!!, c.danger)
     }
 }
 
-/** Vista previa real de CameraX con las cajas encima (RF01–RF04). */
+/** Vista previa real de CameraX con cajas delimitadoras de ML Kit offline o MediaPipe (RF01–RF04). */
 @Composable
 private fun LiveTab(vm: VisionViewModel, camGranted: Boolean) {
     val c = Lia.colors
     val s by vm.state.collectAsStateWithLifecycle()
+    val snapMsg by vm.snapMessage.collectAsStateWithLifecycle()
     val owner = LocalLifecycleOwner.current
     val ctx = LocalContext.current
     val previewView = remember { PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FIT_CENTER; implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
@@ -133,10 +136,13 @@ private fun LiveTab(vm: VisionViewModel, camGranted: Boolean) {
                 Badge(if (s.running && !s.paused) "En vivo" else if (s.paused) "En pausa" else "Apagada", if (s.running) c.danger else c.mute)
                 Badge("${s.fps} fps · ${s.latencyMs} ms", Color.White)
             }
-            Text(s.source, color = Color.White.copy(0.8f), fontSize = 12.sp, modifier = Modifier.align(Alignment.TopEnd).padding(14.dp))
+            if (s.modelOk) {
+                Text(s.modelStatus, color = Color.White.copy(0.85f), fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).padding(12.dp).background(Color.Black.copy(0.45f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp))
+            }
         }
     }
     if (!s.modelOk && s.running) InfoBanner(s.modelStatus)
+    snapMsg?.let { InfoBanner(it, c.ok) }
     GlassCard(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Outlined.VolumeUp, null, tint = c.accentSoft)
@@ -148,7 +154,8 @@ private fun LiveTab(vm: VisionViewModel, camGranted: Boolean) {
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         RoundAction(if (s.paused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause, if (s.paused) "Seguir" else "Pausar") { vm.pause(!s.paused) }
-        RoundAction(Icons.Outlined.ReportProblem, "Falso aviso") { vm.falseAlarm() }
+        RoundAction(Icons.Outlined.PhotoCamera, "Capturar") { vm.capturePhoto() }
+        RoundAction(Icons.Outlined.ReportProblem, "Falso") { vm.falseAlarm() }
         RoundAction(if (muted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp, if (muted) "Con voz" else "Silencio") { vm.toggleMute(); muted = vm.muted }
     }
 }
@@ -157,8 +164,8 @@ private fun LiveTab(vm: VisionViewModel, camGranted: Boolean) {
 private fun RoundAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     val c = Lia.colors
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        mx.lia.app.ui.components.CircleGlass(58.dp, onClick) { Icon(icon, label, tint = c.ink) }
-        Text(label, color = c.mute, fontSize = 12.5.sp)
+        CircleGlass(56.dp, onClick) { Icon(icon, label, tint = c.ink) }
+        Text(label, color = c.mute, fontSize = 12.sp)
     }
 }
 
@@ -168,32 +175,37 @@ fun DetectionOverlay(dets: List<Detection>, frameW: Int, frameH: Int) {
     if (frameW == 0 || frameH == 0) return
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val maxW = constraints.maxWidth.toFloat(); val maxH = constraints.maxHeight.toFloat()
-        // La vista previa usa FIT_CENTER: calculamos el rectángulo real donde se ve la imagen.
         val scale = minOf(maxW / frameW, maxH / frameH)
         val iw = frameW * scale; val ih = frameH * scale
         val ox = (maxW - iw) / 2f; val oy = (maxH - ih) / 2f
         Canvas(Modifier.fillMaxSize()) {
-            dets.filter { it.score >= 0.5f }.forEach { d ->
+            dets.filter { it.score >= 0.45f }.forEach { d ->
                 val col = d.kind.color(c)
                 val tl = Offset(ox + d.box.left * iw, oy + d.box.top * ih)
                 drawRoundRect(col, tl, Size(d.box.width * iw, d.box.height * ih), androidx.compose.ui.geometry.CornerRadius(14f), style = Stroke(5f))
             }
         }
-        dets.filter { it.score >= 0.5f }.forEach { d ->
+        dets.filter { it.score >= 0.45f }.forEach { d ->
             val col = d.kind.color(c)
             val x = ox + d.box.left * iw; val y = oy + d.box.top * ih
             with(androidx.compose.ui.platform.LocalDensity.current) {
-                Text("${d.kind.es} · ${AlertEngine.metersToWords(d.distanceM).removePrefix("a ")}", color = Color(0xFF0B0D14), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.padding(start = x.toDp(), top = (y - 6f).coerceAtLeast(0f).toDp()).background(col, CircleShape).padding(horizontal = 9.dp, vertical = 3.dp))
+                Text(
+                    "${d.kind.es} · ${AlertEngine.metersToWords(d.distanceM).removePrefix("a ")}",
+                    color = Color(0xFF0B0D14),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(start = x.toDp(), top = (y - 6f).coerceAtLeast(0f).toDp()).background(col, CircleShape).padding(horizontal = 9.dp, vertical = 3.dp),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun CameraTab(vm: VisionViewModel) {
+private fun CameraTab(vm: VisionViewModel, onOpenCalibration: () -> Unit) {
     val c = Lia.colors
     val settings by vm.settings.collectAsStateWithLifecycle()
+    var wifiUrl by remember(settings?.wifiCameraUrl) { mutableStateOf(settings?.wifiCameraUrl.orEmpty()) }
     SectionLabel("Fuente de imagen")
     CameraKind.entries.forEach { k ->
         GlassCard(Modifier.fillMaxWidth(), onClick = { if (k.available) vm.chooseCamera(k) }) {
@@ -207,7 +219,16 @@ private fun CameraTab(vm: VisionViewModel) {
             }
         }
     }
-    InfoBanner("Ray-Ban Meta, GoPro y DJI necesitan su propio SDK o protocolo. Hoy funcionan la cámara del celular y una cámara Wi-Fi con transmisión MJPEG.", c.accent)
+    if (settings?.camera == CameraKind.WIFI) {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(wifiUrl, { wifiUrl = it }, label = { Text("URL MJPEG de cámara Wi-Fi") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                GlassButton("Guardar URL Wi-Fi", Modifier.fillMaxWidth()) { vm.updateWifiUrl(wifiUrl) }
+            }
+        }
+    }
+    GlassButton("Calibrar distancias y confianza", Modifier.fillMaxWidth(), onClick = onOpenCalibration)
+    InfoBanner("ML Kit ya está integrado y funciona sin internet. Ray-Ban Meta, GoPro y DJI requieren SDK externo.", c.accent)
 }
 
 @Composable
@@ -216,7 +237,7 @@ private fun ObjectsTab(vm: VisionViewModel) {
     val s by vm.state.collectAsStateWithLifecycle()
     GlassCard(Modifier.fillMaxWidth().height(250.dp), RoundedCornerShape(30.dp)) { Radar(s.detections) }
     if (s.detections.isEmpty()) Text(if (s.running) "No hay objetos a la vista." else "Enciende la cámara en la pestaña En vivo.", color = c.mute)
-    s.detections.filter { it.score >= 0.5f }.take(6).forEach { d ->
+    s.detections.filter { it.score >= 0.45f }.take(6).forEach { d ->
         GlassCard(Modifier.fillMaxWidth(), RoundedCornerShape(20.dp)) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -237,11 +258,10 @@ fun Radar(dets: List<Detection>, modifier: Modifier = Modifier.fillMaxSize()) {
         val cx = size.width / 2f; val cy = size.height - 16f
         val r = minOf(size.width / 2f - 20f, size.height - 40f)
         listOf(0.33f, 0.66f, 1f).forEach { drawArc(c.line, 180f, 180f, false, Offset(cx - r * it, cy - r * it), Size(r * 2 * it, r * 2 * it), style = Stroke(2f)) }
-        // Cono del frente
         val cone = Path().apply { moveTo(cx, cy); lineTo(cx - r * 0.36f, cy - r * 0.93f); lineTo(cx + r * 0.36f, cy - r * 0.93f); close() }
         drawPath(cone, c.danger.copy(alpha = 0.12f))
         drawCircle(c.accent, 12f, Offset(cx, cy))
-        dets.filter { it.score >= 0.5f }.forEach { d ->
+        dets.filter { it.score >= 0.45f }.forEach { d ->
             val ang = when (d.direction) { Direction.LEFT -> 215.0; Direction.CENTER -> 270.0; Direction.RIGHT -> 325.0 }
             val dist = (d.distanceM / 6f).coerceIn(0.12f, 1f) * r
             val x = cx + (Math.cos(Math.toRadians(ang)) * dist).toFloat(); val y = cy + (Math.sin(Math.toRadians(ang)) * dist).toFloat()
@@ -251,7 +271,7 @@ fun Radar(dets: List<Detection>, modifier: Modifier = Modifier.fillMaxSize()) {
 }
 
 @Composable
-private fun TestsTab(vm: VisionViewModel, onSimulateAlert: () -> Unit) {
+private fun TestsTab(vm: VisionViewModel, onSimulateAlert: () -> Unit, onOpenCalibration: () -> Unit) {
     val c = Lia.colors
     val s by vm.state.collectAsStateWithLifecycle()
     val fmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
@@ -260,7 +280,7 @@ private fun TestsTab(vm: VisionViewModel, onSimulateAlert: () -> Unit) {
         StatTile("${s.fps}", "Cuadros/s", c.ok, Modifier.weight(1f))
         StatTile("${s.precisionPct}%", "Precisión", c.ink, Modifier.weight(1f))
     }
-    Text("Precisión = avisos que no marcaste como «falso aviso». Marca los falsos en la pestaña En vivo.", color = c.mute, fontSize = 12.5.sp)
+    Text("Detector activo: ${s.modelStatus}", color = c.mute, fontSize = 12.5.sp)
     SectionLabel("Avisos de esta prueba (${s.totalAlerts})")
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -274,6 +294,7 @@ private fun TestsTab(vm: VisionViewModel, onSimulateAlert: () -> Unit) {
         }
     }
     PearlButton("Reiniciar prueba", Modifier.fillMaxWidth()) { vm.resetTest() }
-    GlassButton("Ver alerta de obstáculo (simulada)", Modifier.fillMaxWidth(), onClick = onSimulateAlert)
+    GlassButton("Calibrar FOV y confianza", Modifier.fillMaxWidth(), onClick = onOpenCalibration)
+    GlassButton("Ver alerta de obstáculo", Modifier.fillMaxWidth(), onClick = onSimulateAlert)
     InfoBanner("Estas pruebas son controladas. Úsalas antes de caminar con Lía en la calle, siempre con tu bastón.", c.warn)
 }

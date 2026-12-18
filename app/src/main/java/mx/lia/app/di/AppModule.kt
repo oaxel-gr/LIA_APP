@@ -8,7 +8,8 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import mx.lia.app.data.LiaDatabase
-import mx.lia.app.sharing.DemoSharingRepository
+import mx.lia.app.data.SettingsStore
+import mx.lia.app.sharing.SmartSharingRepository
 import mx.lia.app.sharing.SharingRepository
 import javax.inject.Singleton
 
@@ -25,7 +26,7 @@ object AppModule {
     @Provides fun contacts(d: LiaDatabase) = d.contacts()
     @Provides fun routes(d: LiaDatabase) = d.routes()
 
-    /** Cambia aquí por la implementación en la nube (Supabase) cuando esté lista: ver backend/README.md */
+    /** Usa Supabase REST si se configura URL + Anon Key en Perfil → Claves e integraciones. */
     @Provides @Singleton
-    fun sharing(): SharingRepository = DemoSharingRepository()
+    fun sharing(settingsStore: SettingsStore): SharingRepository = SmartSharingRepository(settingsStore)
 }

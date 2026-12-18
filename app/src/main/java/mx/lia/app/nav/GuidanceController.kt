@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.update
 import mx.lia.app.audio.Speaker
 import mx.lia.app.data.RouteDao
 import mx.lia.app.data.RouteEntity
+import mx.lia.app.data.SettingsStore
+import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -18,7 +20,11 @@ data class GuidanceState(
 
 /** Calcula la ruta, sigue tu posición y avisa por voz cada paso (RF06 + Fase 3). */
 @Singleton
-class GuidanceController @Inject constructor(private val speaker: Speaker, private val routes: RouteDao) {
+class GuidanceController @Inject constructor(
+    private val speaker: Speaker,
+    private val routes: RouteDao,
+    private val settingsStore: SettingsStore,
+) {
     private val _s = MutableStateFlow(GuidanceState())
     val state: StateFlow<GuidanceState> = _s
     private var spokenPre = -1
@@ -26,13 +32,14 @@ class GuidanceController @Inject constructor(private val speaker: Speaker, priva
 
     suspend fun begin(from: LatLng, destination: String) {
         _s.update { it.copy(loading = true, error = null, arrived = false) }
-        NavigationService.walkingRoute(from, destination).fold(
+        val apiKey = settingsStore.state.first().effectiveMapsKey()
+        NavigationService.walkingRoute(from, destination, apiKey).fold(
             onSuccess = { r ->
                 spokenPre = -1; startedAt = System.currentTimeMillis()
                 _s.value = GuidanceState(active = true, route = r, remainingM = r.distanceM, etaMin = (r.durationS + 59) / 60, me = from)
                 speaker.say("Listo. ${r.destination} está a ${(r.durationS + 59) / 60} minutos caminando. ${r.steps.firstOrNull()?.instruction.orEmpty()}")
             },
-            onFailure = { e -> _s.value = GuidanceState(error = e.message ?: "No pude calcular la ruta"); speaker.say(e.message ?: "No pude calcular la ruta") },
+            onFailure = { e -> _s.value = GuidanceState(error = e.message ?: "No pude calcular la ruta", me = from); speaker.say(e.message ?: "No pude calcular la ruta") },
         )
     }
 

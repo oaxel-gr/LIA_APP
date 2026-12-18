@@ -43,12 +43,14 @@ import mx.lia.app.ui.onboarding.ChooseCameraScreen
 import mx.lia.app.ui.onboarding.ConnectionScreen
 import mx.lia.app.ui.onboarding.PermissionsScreen
 import mx.lia.app.ui.onboarding.WelcomeScreen
+import mx.lia.app.ui.settings.ApiSettingsScreen
 import mx.lia.app.ui.vision.VisionScreen
 
 object Routes {
     const val WELCOME = "welcome"; const val PERMISSIONS = "permissions"; const val CHOOSE_CAMERA = "choose_camera"; const val CONNECTION = "connection"
     const val HOME = "home"; const val MAP = "map"; const val LIA = "lia"; const val VISION = "vision"; const val MONITOR = "monitor"
     const val PROFILE = "profile"; const val APPEARANCE = "appearance"; const val DEVICES = "devices"; const val CONTACTS = "contacts"; const val PRIVACY = "privacy"
+    const val API_SETTINGS = "api_settings"
     const val ALERT = "alert"
     const val FAM_HOME = "fam_home"; const val FAM_MAP = "fam_map"; const val FAM_CAMERA = "fam_camera"; const val FAM_ALERTS = "fam_alerts"; const val FAM_LINK = "fam_link"
 }
@@ -77,7 +79,7 @@ fun LiaNavHost(settingsVm: SettingsViewModel = hiltViewModel()) {
     val userBar = route in userItems.map { it.route }
     val famBar = route in famItems.map { it.route }
     val goTab: (String) -> Unit = { r -> nav.navigate(r) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } }
-    val exitCompanion = { settingsVm.update { it.copy(role = AppRole.USER) }; nav.navigate(Routes.HOME) { popUpTo(0) } ; Unit }
+    val exitCompanion = { settingsVm.update { it.copy(role = AppRole.USER) }; nav.navigate(Routes.HOME) { popUpTo(0) }; Unit }
 
     Box(Modifier.fillMaxSize()) {
         NavHost(nav, startDestination = start) {
@@ -86,15 +88,38 @@ fun LiaNavHost(settingsVm: SettingsViewModel = hiltViewModel()) {
             composable(Routes.CHOOSE_CAMERA) { ChooseCameraScreen(onBack = { nav.popBackStack() }, onNext = { nav.navigate(Routes.CONNECTION) }) }
             composable(Routes.CONNECTION) { ConnectionScreen(onDone = { nav.navigate(Routes.HOME) { popUpTo(0) } }) }
 
-            composable(Routes.HOME) { HomeScreen(userName = st.userName.ifBlank { "amigo" }, onOpenMap = { goTab(Routes.MAP) }, onOpenProfile = { nav.navigate(Routes.PROFILE) }) }
-            composable(Routes.MAP) { MapScreen() }
+            composable(Routes.HOME) {
+                HomeScreen(
+                    userName = st.userName.ifBlank { "amigo" },
+                    onOpenMap = { goTab(Routes.MAP) },
+                    onOpenAssistant = { goTab(Routes.LIA) },
+                    onOpenVision = { goTab(Routes.VISION) },
+                    onOpenMonitor = { goTab(Routes.MONITOR) },
+                    onOpenProfile = { nav.navigate(Routes.PROFILE) },
+                )
+            }
+            composable(Routes.MAP) { MapScreen(onOpenApiSettings = { nav.navigate(Routes.API_SETTINGS) }) }
             composable(Routes.LIA) { AssistantScreen() }
-            composable(Routes.VISION) { VisionScreen(onSimulateAlert = { nav.navigate(Routes.ALERT) }, onProfile = { nav.navigate(Routes.PROFILE) }) }
+            composable(Routes.VISION) {
+                VisionScreen(
+                    onSimulateAlert = { nav.navigate(Routes.ALERT) },
+                    onProfile = { nav.navigate(Routes.PROFILE) },
+                    onOpenCalibration = { nav.navigate(Routes.API_SETTINGS) },
+                )
+            }
             composable(Routes.MONITOR) { MonitorScreen(onProfile = { nav.navigate(Routes.PROFILE) }) }
             composable(Routes.PROFILE) {
-                ProfileScreen(onBack = { nav.popBackStack() }, onAppearance = { nav.navigate(Routes.APPEARANCE) }, onDevices = { nav.navigate(Routes.DEVICES) },
-                    onContacts = { nav.navigate(Routes.CONTACTS) }, onPrivacy = { nav.navigate(Routes.PRIVACY) }, onCompanion = { nav.navigate(Routes.FAM_HOME) { popUpTo(0) } })
+                ProfileScreen(
+                    onBack = { nav.popBackStack() },
+                    onAppearance = { nav.navigate(Routes.APPEARANCE) },
+                    onDevices = { nav.navigate(Routes.DEVICES) },
+                    onContacts = { nav.navigate(Routes.CONTACTS) },
+                    onPrivacy = { nav.navigate(Routes.PRIVACY) },
+                    onApiSettings = { nav.navigate(Routes.API_SETTINGS) },
+                    onCompanion = { nav.navigate(Routes.FAM_HOME) { popUpTo(0) } },
+                )
             }
+            composable(Routes.API_SETTINGS) { ApiSettingsScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.APPEARANCE) { AppearanceScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.DEVICES) { ChooseCameraScreen(onBack = { nav.popBackStack() }, onNext = { nav.popBackStack() }) }
             composable(Routes.CONTACTS) { ContactsScreen(onBack = { nav.popBackStack() }) }
@@ -102,7 +127,7 @@ fun LiaNavHost(settingsVm: SettingsViewModel = hiltViewModel()) {
             composable(Routes.ALERT) { AlertScreen(onSilence = { nav.popBackStack() }) }
 
             composable(Routes.FAM_HOME) { FamHomeScreen(onLink = { nav.navigate(Routes.FAM_LINK) }, onExit = { exitCompanion() }) }
-            composable(Routes.FAM_MAP) { FamMapScreen(onLink = { nav.navigate(Routes.FAM_LINK) }) }
+            composable(Routes.FAM_MAP) { FamMapScreen(onLink = { nav.navigate(Routes.FAM_LINK) }, onOpenApiSettings = { nav.navigate(Routes.API_SETTINGS) }) }
             composable(Routes.FAM_CAMERA) { FamCameraScreen() }
             composable(Routes.FAM_ALERTS) { FamAlertsScreen() }
             composable(Routes.FAM_LINK) { FamLinkScreen(onBack = { nav.popBackStack() }) }

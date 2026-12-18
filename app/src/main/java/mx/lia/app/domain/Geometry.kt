@@ -32,18 +32,22 @@ object DistanceEstimator {
 }
 
 object LabelMapper {
-    /** Etiquetas COCO (modelo base) y de un modelo propio entrenado con puertas, ventanas y banquetas. */
+    /** Etiquetas COCO, ML Kit (on-device) y de un modelo propio con puertas, ventanas y banquetas. */
     fun map(label: String): Kind? = when (label.trim().lowercase()) {
-        "person" -> Kind.PERSON
-        "car", "bus", "truck", "motorcycle", "bicycle", "train" -> Kind.VEHICLE
-        "chair", "couch", "bed", "dining table", "bench", "tv", "refrigerator", "potted plant", "toilet", "sink", "suitcase" -> Kind.FURNITURE
-        "dog", "cat", "horse" -> Kind.ANIMAL
-        "traffic light", "stop sign", "fire hydrant", "parking meter" -> Kind.STREET_SIGN
-        "pole", "bollard", "trash can", "obstacle" -> Kind.OBSTACLE
-        "door", "puerta" -> Kind.DOOR
-        "window", "ventana" -> Kind.WINDOW
-        "curb", "sidewalk", "banqueta" -> Kind.CURB
-        "stairs", "step", "escalera" -> Kind.STAIRS
+        "person", "human", "man", "woman", "boy", "girl", "crowd", "pedestrian", "face", "selfie", "persona" -> Kind.PERSON
+        "car", "bus", "truck", "motorcycle", "bicycle", "train", "vehicle", "van", "wheel", "tire", "taxi", "auto", "vehículo", "vehiculo", "bicicleta" -> Kind.VEHICLE
+        "chair", "couch", "sofa", "bed", "dining table", "table", "desk", "bench", "tv", "television", "refrigerator",
+        "potted plant", "plant", "toilet", "sink", "suitcase", "furniture", "cabinet", "shelf", "room", "indoor",
+        "home good", "lamp", "mirror", "vase", "mueble", "silla", "mesa", "sillón", "cama" -> Kind.FURNITURE
+        "dog", "cat", "horse", "bird", "pet", "animal", "puppy", "kitten", "perro", "gato" -> Kind.ANIMAL
+        "traffic light", "stop sign", "fire hydrant", "parking meter", "sign", "street sign", "poster", "señal" -> Kind.STREET_SIGN
+        "pole", "bollard", "trash can", "obstacle", "box", "backpack", "bag", "luggage", "bottle", "cup",
+        "fashion good", "food", "umbrella", "shoe", "book", "computer", "laptop", "phone", "wall", "fence",
+        "barrier", "cone", "tree", "rock", "branch", "obstáculo", "obstaculo" -> Kind.OBSTACLE
+        "door", "doorway", "entrance", "gate", "puerta" -> Kind.DOOR
+        "window", "glass", "ventana" -> Kind.WINDOW
+        "curb", "sidewalk", "pavement", "walkway", "footpath", "crosswalk", "banqueta", "acera" -> Kind.CURB
+        "stairs", "staircase", "step", "steps", "escalator", "escalera", "escalón", "escalon" -> Kind.STAIRS
         else -> null
     }
 }

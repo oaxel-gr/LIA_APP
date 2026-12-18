@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Notifications
@@ -47,13 +48,24 @@ import mx.lia.app.ui.theme.Lia
 
 @Composable
 fun ProfileScreen(
-    onBack: () -> Unit, onAppearance: () -> Unit, onDevices: () -> Unit, onContacts: () -> Unit, onPrivacy: () -> Unit, onCompanion: () -> Unit,
+    onBack: () -> Unit,
+    onAppearance: () -> Unit,
+    onDevices: () -> Unit,
+    onContacts: () -> Unit,
+    onPrivacy: () -> Unit,
+    onApiSettings: () -> Unit,
+    onCompanion: () -> Unit,
     vm: SettingsViewModel = hiltViewModel(),
 ) {
     val c = Lia.colors
     val s by vm.state.collectAsStateWithLifecycle()
     val st = s ?: return
     var name by remember(st.userName) { mutableStateOf(st.userName) }
+    val mapsLabel = when {
+        st.mapsKeyValidated -> "Maps OK"
+        st.effectiveMapsKey().isNotBlank() -> "Guardada"
+        else -> "Configurar"
+    }
     LiaScreen("Perfil", onBack = onBack, bottomSpace = false) {
         GlassCard(Modifier.fillMaxWidth(), androidx.compose.foundation.shape.RoundedCornerShape(28.dp)) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -66,6 +78,7 @@ fun ProfileScreen(
         }
         GlassCard(Modifier.fillMaxWidth()) {
             Column {
+                SettingRow(Icons.Outlined.Key, "Claves e integraciones", mapsLabel, onClick = onApiSettings, trailing = { Chevron() })
                 SettingRow(Icons.Outlined.Palette, "Apariencia", "Colores y cristal", onClick = onAppearance, trailing = { Chevron() })
                 SettingRow(Icons.Outlined.Mic, "Voz de Lía", "%.1fx".format(st.voiceRate), trailing = {
                     Slider(st.voiceRate, { v -> vm.update { it.copy(voiceRate = v) } }, valueRange = 0.7f..1.5f, modifier = Modifier.padding(start = 8.dp).fillMaxWidth(0.4f), colors = sliderColors())

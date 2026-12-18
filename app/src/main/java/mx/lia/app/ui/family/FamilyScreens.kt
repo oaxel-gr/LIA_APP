@@ -1,5 +1,7 @@
 package mx.lia.app.ui.family
 
+import android.Manifest
+import androidx.camera.core.ExperimentalGetImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,13 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.DirectionsWalk
-import androidx.compose.material.icons.outlined.Message
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Warning
-import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -33,9 +34,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.model.CameraPosition
@@ -49,17 +52,20 @@ import mx.lia.app.sharing.FamilyAlert
 import mx.lia.app.ui.SharingViewModel
 import mx.lia.app.ui.components.Avatar
 import mx.lia.app.ui.components.Badge
-import mx.lia.app.ui.components.Chip
 import mx.lia.app.ui.components.GlassButton
 import mx.lia.app.ui.components.GlassCard
 import mx.lia.app.ui.components.InfoBanner
 import mx.lia.app.ui.components.LiaScreen
-import mx.lia.app.ui.components.PearlButton
-import mx.lia.app.ui.components.SettingRow
 import mx.lia.app.ui.components.LiaSwitch
+import mx.lia.app.ui.components.PearlButton
+import mx.lia.app.ui.components.QrScannerDialog
+import mx.lia.app.ui.components.SettingRow
 import mx.lia.app.ui.components.StatTile
 import mx.lia.app.ui.components.Tabs
+import mx.lia.app.ui.components.rememberPermissionRequest
+import mx.lia.app.ui.map.GpsRadarFallback
 import mx.lia.app.ui.theme.Lia
+import mx.lia.app.util.DeviceUtils
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -72,7 +78,7 @@ private fun NotLinked(onLink: () -> Unit) {
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Aún no sigues a nadie", color = c.ink, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-            Text("Pídele a la persona su código de vinculación (se ve como LIA-1234) y escríbelo aquí.", color = c.mute, fontSize = 15.sp)
+            Text("Pídele a la persona su código QR o código de vinculación (se ve como LIA-1234).", color = c.mute, fontSize = 15.sp)
             PearlButton("Vincular", Modifier.fillMaxWidth(), onLink)
         }
     }
@@ -83,16 +89,20 @@ fun FamHomeScreen(onLink: () -> Unit, onExit: () -> Unit, vm: SharingViewModel =
     val c = Lia.colors
     val w by vm.watched.collectAsStateWithLifecycle()
     val alerts by vm.alerts.collectAsStateWithLifecycle()
-    LiaScreen("Axel va en camino", subtitle = "Hola", avatar = "R", onAvatar = onExit) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val isCloud by vm.isCloudConnected.collectAsStateWithLifecycle()
+    val walker = settings?.linkedWalkerName?.ifBlank { "Caminante" } ?: "Caminante"
+
+    LiaScreen(if (w != null) "$walker en camino" else "Lía Familia", subtitle = if (isCloud) "Nube conectada" else "Modo local", avatar = "R", onAvatar = onExit) {
         val s = w
         if (s == null) { NotLinked(onLink); return@LiaScreen }
         GlassCard(Modifier.fillMaxWidth(), RoundedCornerShape(30.dp)) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Avatar("A", size = 64)
+                Avatar(walker, size = 64)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Axel", color = c.ink, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(walker, color = c.ink, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
                     Text(s.destination?.let { "Rumbo a $it" } ?: "Sin ruta activa", color = c.mute, fontSize = 13.5.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Badge("En vivo", c.ok); Badge(s.status, c.ink) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Badge(if (isCloud) "En vivo" else "Local", c.ok); Badge(s.status, c.ink) }
                 }
             }
         }
@@ -101,26 +111,47 @@ fun FamHomeScreen(onLink: () -> Unit, onExit: () -> Unit, vm: SharingViewModel =
             StatTile("${"%.0f".format(s.speedKmh)} km/h", "Velocidad", c.ink, Modifier.weight(1f))
             StatTile(hm.format(Date(s.updatedAt)), "Actualizado", c.accentSoft, Modifier.weight(1f))
         }
+        GlassButton("Desvincular", Modifier.fillMaxWidth()) { vm.unpair() }
         Text("Reciente", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         AlertList(alerts.take(3))
     }
 }
 
 @Composable
-fun FamMapScreen(onLink: () -> Unit, vm: SharingViewModel = hiltViewModel()) {
+fun FamMapScreen(
+    onLink: () -> Unit,
+    onOpenApiSettings: () -> Unit = {},
+    vm: SharingViewModel = hiltViewModel(),
+) {
     val c = Lia.colors
+    val ctx = LocalContext.current
     val w by vm.watched.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val contacts by vm.contacts.collectAsStateWithLifecycle()
     val s = w
+    val walker = settings?.linkedWalkerName?.ifBlank { "Caminante" } ?: "Caminante"
+    val phone = settings?.emergencyPhone?.ifBlank { contacts.firstOrNull()?.phone.orEmpty() }.orEmpty()
+    val hasBuildMapKey = settings?.hasValidBuildMapsKey() == true
     val cam = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(LatLng(s?.lat ?: 20.5888, s?.lng ?: -100.3899), 16f) }
     LaunchedEffect(s?.lat, s?.lng) { if (s != null) cam.position = CameraPosition.fromLatLngZoom(LatLng(s.lat, s.lng), 16f) }
+
     Box(Modifier.fillMaxSize()) {
-        GoogleMap(Modifier.fillMaxSize(), cameraPositionState = cam, uiSettings = MapUiSettings(zoomControlsEnabled = false)) {
-            if (s != null) Marker(MarkerState(LatLng(s.lat, s.lng)), title = "Axel")
+        if (hasBuildMapKey) {
+            GoogleMap(Modifier.fillMaxSize(), cameraPositionState = cam, uiSettings = MapUiSettings(zoomControlsEnabled = false)) {
+                if (s != null) Marker(MarkerState(LatLng(s.lat, s.lng)), title = walker)
+            }
+        } else {
+            GpsRadarFallback(
+                me = s?.let { LatLng(it.lat, it.lng) },
+                speedKmh = s?.speedKmh ?: 0f,
+                hasDirectionsKey = settings?.effectiveMapsKey()?.isNotBlank() == true,
+                onOpenApiSettings = onOpenApiSettings,
+            )
         }
         Column(Modifier.statusBarsPadding().padding(20.dp)) {
             if (s == null) NotLinked(onLink) else GlassCard(Modifier.fillMaxWidth(), RoundedCornerShape(22.dp)) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Axel · En vivo, hace ${((System.currentTimeMillis() - s.updatedAt) / 1000).coerceAtLeast(0)} s", color = c.ink, fontWeight = FontWeight.Bold, fontSize = 15.5.sp, modifier = Modifier.weight(1f))
+                    Text("$walker · hace ${((System.currentTimeMillis() - s.updatedAt) / 1000).coerceAtLeast(0)} s", color = c.ink, fontWeight = FontWeight.Bold, fontSize = 15.5.sp, modifier = Modifier.weight(1f))
                     Badge("Ubicación", c.ok)
                 }
             }
@@ -129,36 +160,37 @@ fun FamMapScreen(onLink: () -> Unit, vm: SharingViewModel = hiltViewModel()) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.DirectionsWalk, null, tint = c.accentSoft)
-                    Column { Text(s.destination?.let { "Camina a $it" } ?: "Detenido", color = c.ink, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold); Text("${"%.0f".format(s.speedKmh)} km/h", color = c.mute, fontSize = 13.sp) }
+                    Column {
+                        Text(s.destination?.let { "Camina a $it" } ?: "Detenido", color = c.ink, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("${"%.0f".format(s.speedKmh)} km/h", color = c.mute, fontSize = 13.sp)
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PearlButton("Llamar", Modifier.weight(1f)) { }
-                    GlassButton("Mensaje", Modifier.weight(1f)) { }
+                    PearlButton("Llamar", Modifier.weight(1f)) { DeviceUtils.openDialer(ctx, phone.ifBlank { "911" }) }
+                    GlassButton("WhatsApp", Modifier.weight(1f)) {
+                        val link = DeviceUtils.mapsLocationLink(s.lat, s.lng)
+                        DeviceUtils.openWhatsApp(ctx, phone, "Te estoy acompañando en Lía. ¿Todo bien? Ubicación: $link")
+                    }
                 }
             }
         }
     }
 }
 
-/** La cámara en vivo del acompañante es una versión futura: aquí está el diseño y el consentimiento. */
+/** La cámara en vivo del acompañante es una versión futura (WebRTC): aquí está el diseño y el consentimiento. */
 @Composable
 fun FamCameraScreen() {
     val c = Lia.colors
     LiaScreen("Cámara en vivo") {
-        Box(Modifier.fillMaxWidth().height(380.dp).background(Color(0xFF0B0D14), RoundedCornerShape(30.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(340.dp).background(Color(0xFF0B0D14), RoundedCornerShape(30.dp)), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Outlined.Shield, null, tint = c.warn)
-                Badge("Versión futura", c.warn)
-                Text("Axel autorizó ver su cámara", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text("Puede cortarla cuando quiera", color = Color.White.copy(0.7f), fontSize = 13.sp)
+                Badge("Fase 4 · WebRTC", c.warn)
+                Text("Requiere permiso explícito del caminante", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Puede cortarla en cualquier momento", color = Color.White.copy(0.7f), fontSize = 13.sp)
             }
         }
-        InfoBanner("Esta pantalla muestra cómo se verá. La transmisión de video entre celulares (WebRTC) se construye en una fase posterior y siempre pedirá el permiso de Axel.", c.warn)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            GlassButton("Pausar", Modifier.weight(1f)) { }
-            PearlButton("Hablar", Modifier.weight(1f)) { }
-            GlassButton("Captura", Modifier.weight(1f)) { }
-        }
+        InfoBanner("La transmisión remota de video entre celulares (WebRTC) se habilita en la Fase 4 con servidor de señalización y consentimiento en vivo.", c.warn)
     }
 }
 
@@ -189,28 +221,49 @@ private fun AlertList(list: List<FamilyAlert>) {
     }
 }
 
+@OptIn(ExperimentalGetImage::class)
 @Composable
 fun FamLinkScreen(onBack: () -> Unit, vm: SharingViewModel = hiltViewModel()) {
     val c = Lia.colors
+    val ctx = LocalContext.current
     val msg by vm.message.collectAsStateWithLifecycle()
     val s by vm.settings.collectAsStateWithLifecycle()
     var code by remember { mutableStateOf("") }
-    LiaScreen("Vincular con Axel", onBack = onBack, bottomSpace = false) {
+    var showScanner by remember { mutableStateOf(false) }
+    val hasCam = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    val askCam = rememberPermissionRequest(arrayOf(Manifest.permission.CAMERA)) { if (it[Manifest.permission.CAMERA] == true) showScanner = true }
+
+    LiaScreen("Vincular con caminante", onBack = onBack, bottomSpace = false) {
         GlassCard(Modifier.fillMaxWidth(), RoundedCornerShape(30.dp)) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Código de vinculación", color = c.mute, fontSize = 13.sp)
                 OutlinedTextField(code, { code = it.uppercase() }, singleLine = true, placeholder = { Text("LIA-1234") }, modifier = Modifier.fillMaxWidth())
-                Text("Escanear QR llegará en una versión próxima.", color = c.mute, fontSize = 12.5.sp)
+                GlassButton("Escanear código QR", Modifier.fillMaxWidth()) {
+                    if (hasCam) showScanner = true else askCam()
+                }
             }
         }
         msg?.let { InfoBanner(it, c.accent) }
-        GlassCard(Modifier.fillMaxWidth()) { Column {
-            SettingRow(Icons.Outlined.Place, "Ubicación en vivo", "Siempre que Axel lo permita", trailing = { LiaSwitch(true) { } })
-            SettingRow(Icons.Outlined.Route, "Historial de rutas", "Últimos 7 días", trailing = { LiaSwitch(true) { } })
-            SettingRow(Icons.Outlined.Warning, "Alertas y SOS", "Aviso inmediato", trailing = { LiaSwitch(true) { } })
-            SettingRow(Icons.Outlined.Shield, "Cámara en vivo", "Versión futura", trailing = { LiaSwitch(false) { } })
-        } }
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column {
+                SettingRow(Icons.Outlined.Place, "Ubicación en vivo", "Siempre que lo permita", trailing = { LiaSwitch(s?.famPermLocation != false) { vm.updateFamPerm(location = it) } })
+                SettingRow(Icons.Outlined.Route, "Historial de rutas", "Últimos 7 días", trailing = { LiaSwitch(s?.famPermRoutes != false) { vm.updateFamPerm(routes = it) } })
+                SettingRow(Icons.Outlined.Warning, "Alertas y SOS", "Aviso inmediato", trailing = { LiaSwitch(s?.famPermSos != false) { vm.updateFamPerm(sos = it) } })
+                SettingRow(Icons.Outlined.Shield, "Cámara en vivo", "Fase 4 · WebRTC", trailing = { LiaSwitch(s?.famPermCamera == true) { vm.updateFamPerm(camera = it) } })
+            }
+        }
         PearlButton("Vincular", Modifier.fillMaxWidth()) { vm.pair(code) }
         if (s?.pairCode?.isNotBlank() == true) Text("Tu propio código si eres tú quien camina: ${s?.pairCode}", color = c.mute, fontSize = 12.5.sp)
+    }
+
+    if (showScanner) {
+        QrScannerDialog(
+            onScanned = { scanned ->
+                showScanner = false
+                code = scanned.uppercase()
+                vm.pair(code)
+            },
+            onDismiss = { showScanner = false },
+        )
     }
 }
